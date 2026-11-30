@@ -4,7 +4,7 @@ Backend часть SPA-приложения для комментариев с �
 
 ## API host url
 
-- base URL - [https://products-api-1kn6.onrender.com]
+- base URL - [https://comments-api-m5oh.onrender.com]
 
 ## SWAGGER url
 
