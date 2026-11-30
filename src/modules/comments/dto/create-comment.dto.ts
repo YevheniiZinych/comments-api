@@ -15,7 +15,7 @@ import {
 
 export class CreateCommentDto {
   @ApiProperty({
-    description: 'Имя пользователя. Только латинские буквы и цифры.',
+    description: 'Имя пользователя. Латинские и кириллические буквы и цифры.',
     example: 'John123',
     maxLength: 100,
   })
@@ -23,8 +23,8 @@ export class CreateCommentDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
-  @Matches(/^[a-zA-Z0-9]+$/, {
-    message: 'Username must contain only Latin letters and numbers',
+  @Matches(/^[a-zA-Z0-9\u0400-\u04FF]+$/, {
+    message: 'Username must contain only Latin letters, Cyrillic letters, and numbers',
   })
   username: string;
 
