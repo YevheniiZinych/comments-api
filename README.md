@@ -13,7 +13,7 @@ Backend часть SPA-приложения для комментариев с �
 ## Возможности
 
 - Создание комментариев и ответов любой глубины вложенности.
-- Хранение пользователей, комментариев и файловых вложений в PostgreSQL.
+- Хранение пользователей, комментариев и метаданных вложений в PostgreSQL. Сами файлы хранятся в Cloudflare R2.
 - Получение корневых комментариев вместе с деревом ответов.
 - Пагинация корневых комментариев — по 25 записей на страницу.
 - Сортировка по имени пользователя, email и дате создания; направления `ASC` и `DESC`.
@@ -34,6 +34,7 @@ Backend часть SPA-приложения для комментариев с �
 - NestJS
 - TypeScript
 - PostgreSQL
+- Docker
 - Sequelize / sequelize-typescript
 - class-validator / class-transformer
 - Swagger (`@nestjs/swagger`)
@@ -81,59 +82,66 @@ Backend часть SPA-приложения для комментариев с �
 - `filename`
 - `mimeType`
 - `size`
-- `path`
+- `path` — ключ объекта в бакете R2, например `comments/<uuid>.png`
 
 ER-диаграмма модели базы данных находится в файле `comments_spa.mwb`. PostgreSQL остаётся основной СУБД проекта; файл `.mwb` подготовлен для визуализации структуры в MySQL Workbench.
 
 ## Установка и запуск
 
+Дальше нужен один из двух способов. Одновременно их запускать не стоит: оба слушают порт `5555`.
+
 ### 1. Клонирование репозитория
 
 ```bash
-git clone <https://github.com/YevheniiZinych/comments-api.git>
+git clone https://github.com/YevheniiZinych/comments-api.git
 ```
 
-### 2. Установка зависимостей
+### 2. Настройка переменных окружения
+
+Скопируйте пример и заполните значения:
 
 ```bash
+cp .env.example .env
+```
+
+```text
+PORT=5555
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_USER=youruser
+POSTGRES_PASSWORD=yourpassword
+POSTGRES_DB=comments
+R2_ACCOUNT_ID=your_cloudflare_account_id
+R2_ACCESS_KEY_ID=your_r2_access_key_id
+R2_SECRET_ACCESS_KEY=your_r2_secret_access_key
+R2_BUCKET=comments-uploads
+```
+
+`POSTGRES_HOST=localhost` нужен для запуска приложения на своей машине: порт PostgreSQL проброшен наружу. Контейнер API это значение не использует. В `docker-compose.yml` для него задано `POSTGRES_HOST=postgres`. Базу создавать вручную не нужно: контейнер PostgreSQL создаёт её из `POSTGRES_DB`.
+
+### 3. Запуск всего окружения в Docker
+
+Образ API и PostgreSQL описаны в `docker-compose.yml`.
+
+```bash
+docker compose up --build -d
+```
+
+API доступен на `http://localhost:5555/api/docs`, WebSocket — на `ws://localhost:5555/ws`.
+
+Остановка без удаления данных базы:
+
+```bash
+docker compose down
+```
+
+### 4. Запуск для разработки
+
+Поднимается только база. Приложение запускается на машине и читает `.env`, поэтому подключается к `localhost:5432`.
+
+```bash
+docker compose up -d postgres
 npm install
-```
-
-### 3. Set up your local PostgreSQL database
-
-- Create a new database (e.g. `comments`)
-
-### 4. Настройка переменных окружения
-
-Создайте `.env` на основе используемого в проекте файла конфигурации.
-
-   - POSTGRES_HOST=localhost
-   - POSTGRES_PORT=yourport
-   - POSTGRES_USER=youruser
-   - POSTGRES_PASSWORD=yourpassword
-   - POSTGRES_DB=yourdbname
-   - R2_ACCOUNT_ID=your_cloudflare_account_id
-   - R2_ACCESS_KEY_ID=your_r2_access_key_id
-   - R2_SECRET_ACCESS_KEY=your_r2_secret_access_key
-   - R2_BUCKET=comments-uploads
-
-В `.env` должны быть заданы параметры приложения и подключения к PostgreSQL. Названия переменных необходимо сверить с `src/config/configuration.ts` и `src/config/validation.ts`.
-
-### 5. Запуск PostgreSQL
-
-Запустите PostgreSQL через Docker Compose, `docker-compose.yml` включён в репозиторий:
-
-```bash
-docker compose up -d
-```
-
-Проверьте, что контейнер PostgreSQL запущен и параметры подключения в `.env` соответствуют настройкам контейнера.
-
-### 6. Запуск backend
-
-Запуск проекта в режиме разработки
-
-```bash
 npm run dev
 ```
 
@@ -213,7 +221,7 @@ GET /api/captcha
 
 Основные поля:
 
-- `username` — обязательное имя пользователя; латинские и кириллические буквы и цифры;
+- `username` — обязательное имя пользователя; латинские буквы и цифры;
 - `email` — обязательный email;
 - `homepage` — необязательный URL;
 - `text` — обязательный текст комментария;
@@ -245,7 +253,8 @@ Swagger позволяет просматривать схемы запросо�
 
 ## WebSocket
 
-Backend использует WebSocket для отправки события после успешного создания комментария. Клиент может использовать это событие для обновления списка комментариев без ручного обновления страницы.
-
-Адрес подключения и название события следует сверять с реализацией `EventsGateway` в `src/modules/events`.
+ - подключение: ws://localhost:<PORT>/ws, на Render — wss://comments-api-m5oh.onrender.com/ws;
+ - сервер шлёт comment.created после сохранения комментария;
+ - сервер шлёт presence.updated со списком открытых подключений;
+ - клиент может отправить { "event": "presence.join", "data": { "username": "Alex01" } }, чтобы подписать свою сессию.
 

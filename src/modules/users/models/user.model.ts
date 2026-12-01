@@ -23,7 +23,6 @@ export class User extends Model<InferAttributes<User>, InferCreationAttributes<U
   })
   declare id: CreationOptional<string>;
 
-  @Unique
   @Column({
     type: DataType.STRING(100),
     allowNull: false,
