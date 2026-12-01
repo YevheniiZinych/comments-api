@@ -13,6 +13,10 @@ async function start() {
   const config = app.get(ConfigService);
   const port = config.getOrThrow<number>('app.port');
 
+  app.enableCors({
+    origin: true
+  })
+
   app.setGlobalPrefix('api');
 
   app.useGlobalPipes(
