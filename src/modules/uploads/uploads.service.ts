@@ -1,13 +1,22 @@
-
 import {
   Injectable,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
+
+import { ConfigService } from '@nestjs/config';
+
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  NoSuchKey,
+} from '@aws-sdk/client-s3';
 
 import sharp, { type Metadata } from 'sharp';
 
 import { randomUUID } from 'crypto';
-import { promises as fs } from 'fs';
 import * as path from 'path';
 import 'multer';
 
@@ -21,16 +30,25 @@ export interface StoredFile {
 
 @Injectable()
 export class UploadsService {
+  private readonly client: S3Client;
+  private readonly bucket: string;
 
-  private readonly uploadDir = path.resolve(
-    process.cwd(),
-    'uploads',
-  );
+  constructor(private readonly config: ConfigService) {
+    const accountId = this.config.getOrThrow<string>('storage.accountId');
 
-  async saveFile(
-    file: Express.Multer.File,
-  ): Promise<StoredFile> {
+    this.bucket = this.config.getOrThrow<string>('storage.bucket');
 
+    this.client = new S3Client({
+      region: 'auto',
+      endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+      credentials: {
+        accessKeyId: this.config.getOrThrow<string>('storage.accessKeyId'),
+        secretAccessKey: this.config.getOrThrow<string>('storage.secretAccessKey'),
+      },
+    });
+  }
+
+  async saveFile(file: Express.Multer.File): Promise<StoredFile> {
     if (!file) {
       throw new BadRequestException('File is required');
     }
@@ -38,64 +56,77 @@ export class UploadsService {
     const originalName = path.basename(file.originalname);
     const extension = path.extname(originalName).toLowerCase();
 
-    // Создаём папку, если её ещё нет
-    await fs.mkdir(this.uploadDir, {
-      recursive: true,
-    });
-
-    // Обработка TXT
     if (extension === '.txt') {
       return this.saveTextFile(file, originalName);
     }
 
-    // Обработка изображений
     return this.saveImage(file, originalName, extension);
+  }
+
+  async readFile(key: string): Promise<Buffer> {
+    try {
+      const object = await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+        }),
+      );
+
+      if (!object.Body) {
+        throw new NotFoundException('File not found');
+      }
+
+      return Buffer.from(await object.Body.transformToByteArray());
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof NoSuchKey) {
+        throw new NotFoundException('File not found');
+      }
+
+      throw error;
+    }
+  }
+
+  async removeFile(key: string): Promise<void> {
+    await this.client
+      .send(
+        new DeleteObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+        }),
+      )
+      .catch(() => undefined);
   }
 
   private async saveTextFile(
     file: Express.Multer.File,
     originalName: string,
   ): Promise<StoredFile> {
-
-    // 100 KB = 102400 bytes
     const MAX_SIZE = 100 * 1024;
 
     if (file.size > MAX_SIZE) {
-      throw new BadRequestException(
-        'TXT file must not exceed 100 KB',
-      );
+      throw new BadRequestException('TXT file must not exceed 100 KB');
     }
 
-    // Проверяем, что содержимое является UTF-8 текстом
     try {
-      const text = new TextDecoder('utf-8', {
-        fatal: true,
-      }).decode(file.buffer);
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(file.buffer);
 
       if (text.includes('\0')) {
         throw new Error('Binary content');
       }
     } catch {
-      throw new BadRequestException(
-        'Invalid TXT file content',
-      );
+      throw new BadRequestException('Invalid TXT file content');
     }
 
     const filename = `${randomUUID()}.txt`;
 
-    const filePath = path.join(
-      this.uploadDir,
-      filename,
-    );
-
-    await fs.writeFile(filePath, file.buffer);
+    await this.upload(filename, file.buffer, 'text/plain');
 
     return {
       originalName,
       filename,
       mimeType: 'text/plain',
       size: file.size,
-      path: filePath,
+      path: this.objectKey(filename),
     };
   }
 
@@ -104,97 +135,77 @@ export class UploadsService {
     originalName: string,
     extension: string,
   ): Promise<StoredFile> {
-
     let metadata: Metadata;
 
     try {
-      metadata = await sharp(file.buffer, {
-        animated: true,
-      }).metadata();
+      metadata = await sharp(file.buffer, { animated: true }).metadata();
     } catch {
-      throw new BadRequestException(
-        'Invalid image file',
-      );
+      throw new BadRequestException('Invalid image file');
     }
 
-    // Проверяем реальный формат изображения
     const formats = {
-      jpg: {
-        format: 'jpeg',
-        mimeType: 'image/jpeg',
-      },
-      jpeg: {
-        format: 'jpeg',
-        mimeType: 'image/jpeg',
-      },
-      png: {
-        format: 'png',
-        mimeType: 'image/png',
-      },
-      gif: {
-        format: 'gif',
-        mimeType: 'image/gif',
-      },
+      jpg: { format: 'jpeg', mimeType: 'image/jpeg' },
+      jpeg: { format: 'jpeg', mimeType: 'image/jpeg' },
+      png: { format: 'png', mimeType: 'image/png' },
+      gif: { format: 'gif', mimeType: 'image/gif' },
     };
 
     const extensionWithoutDot = extension.slice(1) as keyof typeof formats;
-
     const formatInfo = formats[extensionWithoutDot];
 
     if (!formatInfo || metadata.format !== formatInfo.format) {
-      throw new BadRequestException(
-        'Only JPG, PNG and GIF images are allowed',
-      );
+      throw new BadRequestException('Only JPG, PNG and GIF images are allowed');
     }
 
-    const filename = `${randomUUID()}.${extensionWithoutDot}`;
-
-    const filePath = path.join(
-      this.uploadDir,
-      filename,
-    );
-
-    // Пропорционально уменьшаем изображение
-    let image = sharp(file.buffer, {
-      animated: true,
-    }).resize({
+    let image = sharp(file.buffer, { animated: true }).resize({
       width: 320,
       height: 240,
       fit: 'inside',
       withoutEnlargement: true,
     });
 
-    // Сохраняем исходный формат
     switch (formatInfo.format) {
       case 'jpeg':
         image = image.jpeg();
         break;
-
       case 'png':
         image = image.png();
         break;
-
       case 'gif':
         image = image.gif();
         break;
     }
 
     const result = await image.toBuffer();
+    const filename = `${randomUUID()}.${extensionWithoutDot}`;
 
-    await fs.writeFile(filePath, result);
+    await this.upload(filename, result, formatInfo.mimeType);
 
     return {
       originalName,
       filename,
       mimeType: formatInfo.mimeType,
       size: result.length,
-      path: filePath,
+      path: this.objectKey(filename),
     };
   }
 
-  // Удаление файла при ошибке сохранения комментария
-  async removeFile(filePath: string): Promise<void> {
-    await fs.unlink(filePath).catch(() => undefined);
+  private objectKey(filename: string): string {
+    return `comments/${filename}`;
+  }
+
+  private async upload(
+    filename: string,
+    body: Buffer,
+    contentType: string,
+  ): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: this.objectKey(filename),
+        Body: body,
+        ContentType: contentType,
+      }),
+    );
   }
 }
-

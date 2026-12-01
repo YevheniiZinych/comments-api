@@ -73,4 +73,5 @@ export class Attachment extends Model<
     allowNull: false,
   })
   declare path: string;
+  // что это ключ объекта в бакете, например comments/<uuid>.png, а не путь на диске.
 }

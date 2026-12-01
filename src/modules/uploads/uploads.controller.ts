@@ -21,6 +21,7 @@ import {
   ApiParam,
   ApiResponse,
 } from '@nestjs/swagger';
+import { UploadsService } from './uploads.service.js';
 
 @ApiTags('Uploads')
 @Controller('uploads')
@@ -29,6 +30,7 @@ export class UploadsController {
   constructor(
     @InjectModel(Attachment)
     private readonly attachmentModel: typeof Attachment,
+    private readonly uploadsService: UploadsService,
   ) {}
 
   @Get(':id')
@@ -68,17 +70,9 @@ export class UploadsController {
       throw new NotFoundException('File not found');
     }
 
-    const filePath = path.resolve(attachment.path);
+    const file = await this.uploadsService.readFile(attachment.path);
 
-    try {
-      await access(filePath);
-    } catch {
-      throw new NotFoundException('File not found');
-    }
-
-    const stream = createReadStream(filePath);
-
-    return new StreamableFile(stream, {
+    return new StreamableFile(file, {
       type: attachment.mimeType,
       disposition: `inline; filename*=UTF-8''${encodeURIComponent(
         attachment.originalName,

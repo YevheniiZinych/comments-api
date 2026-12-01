@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
-import { appConfig, databaseConfig } from './config/configuration.js';
+import { appConfig, databaseConfig, storageConfig } from './config/configuration.js';
 import { envSchema } from './config/validation.js';
 import { DatabaseModule } from './database/database.module.js';
 import { CaptchaModule } from './modules/captcha/captcha.module.js';
@@ -15,7 +15,7 @@ import { UsersModule } from './modules/users/users.module.js';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig, databaseConfig],
+      load: [appConfig, databaseConfig, storageConfig],
       validationSchema: envSchema,
     }),
     DatabaseModule,
@@ -23,7 +23,6 @@ import { UsersModule } from './modules/users/users.module.js';
     CommentsModule,
     CaptchaModule,
     UploadsModule,
-
     EventsModule,
   ],
 

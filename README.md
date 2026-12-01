@@ -39,6 +39,7 @@ Backend часть SPA-приложения для комментариев с �
 - Swagger (`@nestjs/swagger`)
 - WebSocket через `@nestjs/platform-ws`
 - Multer и Sharp для загрузки и обработки файлов
+- Cloudflare R2 - хранение файлов и изображений
 - `sanitize-html` и `htmlparser2` для обработки HTML
 - `svg-captcha` для CAPTCHA
 
@@ -107,10 +108,14 @@ npm install
 Создайте `.env` на основе используемого в проекте файла конфигурации.
 
    - POSTGRES_HOST=localhost
-   - POSTGRES_PORT=yourpotr
+   - POSTGRES_PORT=yourport
    - POSTGRES_USER=youruser
    - POSTGRES_PASSWORD=yourpassword
    - POSTGRES_DB=yourdbname
+   - R2_ACCOUNT_ID=your_cloudflare_account_id
+   - R2_ACCESS_KEY_ID=your_r2_access_key_id
+   - R2_SECRET_ACCESS_KEY=your_r2_secret_access_key
+   - R2_BUCKET=comments-uploads
 
 В `.env` должны быть заданы параметры приложения и подключения к PostgreSQL. Названия переменных необходимо сверить с `src/config/configuration.ts` и `src/config/validation.ts`.
 
@@ -224,7 +229,7 @@ GET /api/captcha
 GET /api/uploads/:id
 ```
 
-Файл ищется по ID записи в таблице `attachments` и возвращается как поток.
+Файл ищется по ID вложения, из path берётся ключ объекта, содержимое читается из бакета R2 и возвращается потоком.
 
 ## Swagger
 
