@@ -45,6 +45,8 @@ export class UploadsService {
         accessKeyId: this.config.getOrThrow<string>('storage.accessKeyId'),
         secretAccessKey: this.config.getOrThrow<string>('storage.secretAccessKey'),
       },
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     });
   }
 
